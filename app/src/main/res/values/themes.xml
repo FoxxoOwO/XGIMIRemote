@@ -1,0 +1,4 @@
+<resources>
+
+    <style name="Theme.XGIMIRemote" parent="Theme.MaterialComponents.Light" />
+</resources>
