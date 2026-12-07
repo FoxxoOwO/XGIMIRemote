@@ -211,7 +211,7 @@ class GoogleTvRemoteClient(
         private fun handle(message: GtvRemote.Incoming?) {
             when (message) {
                 is GtvRemote.Incoming.Configure -> {
-                    send(GtvRemote.configure(GtvRemote.DEFAULT_FEATURES, clientName))
+                    send(GtvRemote.configure(clientName))
                     _state.update {
                         it.copy(
                             status = GtvStatus.CONNECTED,
@@ -223,7 +223,7 @@ class GoogleTvRemoteClient(
                     }
                 }
                 is GtvRemote.Incoming.SetActive -> {
-                    send(GtvRemote.setActive(GtvRemote.DEFAULT_FEATURES))
+                    send(GtvRemote.setActive())
                     ready.complete(Unit)
                 }
                 is GtvRemote.Incoming.PingRequest -> send(GtvRemote.pingResponse(message.val1))
@@ -248,7 +248,7 @@ class GoogleTvRemoteClient(
         const val REMOTE_PORT = 6466
         const val CONNECT_TIMEOUT_MS = 3_000
         const val SOCKET_TIMEOUT_MS = 15_000
-        const val HANDSHAKE_TIMEOUT_MS = 3_000L
+        const val HANDSHAKE_TIMEOUT_MS = 10_000L
         const val PROBE_TIMEOUT_MS = 2_500L
         const val IDLE_TIMEOUT_MS = 12_000L
         const val IDLE_CHECK_MS = 3_000L

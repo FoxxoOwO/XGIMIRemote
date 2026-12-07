@@ -26,6 +26,7 @@ class ProjectorSettingsRepository(private val context: Context) {
         val KEY_PORT = intPreferencesKey("udp_port")
         val KEY_GTV_PAIRED = booleanPreferencesKey("gtv_paired")
         val KEY_GTV_NAME = stringPreferencesKey("gtv_name")
+        val KEY_PREFER_ADB = booleanPreferencesKey("prefer_adb")
     }
 
     val settingsFlow: Flow<ProjectorSettings> = context.dataStore.data
@@ -44,6 +45,7 @@ class ProjectorSettingsRepository(private val context: Context) {
             val port = preferences[PreferencesKeys.KEY_PORT] ?: ProjectorSettings.DEFAULT_UDP_PORT
             val gtvPaired = preferences[PreferencesKeys.KEY_GTV_PAIRED] ?: false
             val gtvName = preferences[PreferencesKeys.KEY_GTV_NAME] ?: ""
+            val preferAdb = preferences[PreferencesKeys.KEY_PREFER_ADB] ?: false
             ProjectorSettings(
                 ip = ip,
                 mac = mac,
@@ -52,6 +54,7 @@ class ProjectorSettingsRepository(private val context: Context) {
                 port = port,
                 gtvPaired = gtvPaired,
                 gtvName = gtvName,
+                preferAdb = preferAdb,
             )
         }
 
@@ -106,6 +109,12 @@ class ProjectorSettingsRepository(private val context: Context) {
         context.dataStore.edit { preferences ->
             preferences[PreferencesKeys.KEY_GTV_PAIRED] = paired
             preferences[PreferencesKeys.KEY_GTV_NAME] = name.trim()
+        }
+    }
+
+    suspend fun updatePreferAdb(preferAdb: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.KEY_PREFER_ADB] = preferAdb
         }
     }
 }

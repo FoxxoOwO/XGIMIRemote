@@ -7,18 +7,11 @@ package com.teres4.xgimiremote.gtv
  */
 internal object GtvRemote {
 
-    /** Feature bitmask exchanged during the handshake. */
-    const val FEATURE_PING = 1
-    const val FEATURE_KEY = 1 shl 1
-    const val FEATURE_IME = 1 shl 2
-    const val FEATURE_VOICE = 1 shl 3
-    const val FEATURE_POWER = 1 shl 5
-    const val FEATURE_VOLUME = 1 shl 6
-    const val FEATURE_APP_LINK = 1 shl 9
-
-    /** Bitmask the reference client announces as "active". */
-    const val DEFAULT_FEATURES =
-        FEATURE_PING or FEATURE_KEY or FEATURE_POWER or FEATURE_VOLUME or FEATURE_APP_LINK
+    /**
+     * Client capability bitmask sent as `code1` of `remote_configure` and `active` of
+     * `remote_set_active`: PING|KEY|POWER|VOLUME|APP_LINK. Not a literal code.
+     */
+    const val DEFAULT_FEATURES = 611
 
     const val DIRECTION_SHORT = 3
 
@@ -32,10 +25,10 @@ internal object GtvRemote {
     private const val FIELD_REMOTE_SET_VOLUME_LEVEL = 50
     private const val FIELD_REMOTE_APP_LINK_LAUNCH_REQUEST = 90
 
-    fun configure(features: Int, clientName: String, appVersion: String = "1.0.0"): ByteArray =
+    fun configure(clientName: String, appVersion: String = "1.0.0"): ByteArray =
         PbWriter(128)
             .message(FIELD_REMOTE_CONFIGURE) {
-                int32(1, features)
+                int32(1, DEFAULT_FEATURES)
                 message(2) {
                     string(1, "XGIMI Remote")
                     string(2, "XGIMI")
@@ -47,9 +40,9 @@ internal object GtvRemote {
             }
             .toByteArray()
 
-    fun setActive(features: Int): ByteArray =
+    fun setActive(): ByteArray =
         PbWriter(32)
-            .message(FIELD_REMOTE_SET_ACTIVE) { int32(1, features) }
+            .message(FIELD_REMOTE_SET_ACTIVE) { int32(1, DEFAULT_FEATURES) }
             .toByteArray()
 
     fun pingResponse(val1: Int): ByteArray =
