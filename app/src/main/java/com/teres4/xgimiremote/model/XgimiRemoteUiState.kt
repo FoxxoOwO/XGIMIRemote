@@ -38,6 +38,8 @@ data class XgimiRemoteUiState(
     val openPorts: List<Int> = emptyList(),
     val gtvPaired: Boolean = false,
     val gtvName: String = "",
+    /** true = control over ADB/UDP, false = Google TV Remote API (default). */
+    val preferAdb: Boolean = false,
     val gtvStatus: GtvStatus = GtvStatus.IDLE,
     val gtvDeviceName: String? = null,
     val gtvIsOn: Boolean? = null,

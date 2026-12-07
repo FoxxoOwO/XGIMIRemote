@@ -75,9 +75,12 @@ fun XgimiSettingsScreen(
     onSelectDevice: (DiscoveredDevice) -> Unit,
     onSaveSettings: (ip: String, mac: String, bleTokenHex: String, autoConnect: Boolean, port: Int) -> Unit,
     onStartGoogleTvPairing: () -> Unit,
+    onStartGoogleTvPairingAt: (String) -> Unit,
+    onDiscoverGoogleTvs: () -> Unit,
     onSubmitGoogleTvPairingCode: (String) -> Unit,
     onCancelGoogleTvPairing: () -> Unit,
     onForgetGoogleTvPairing: () -> Unit,
+    onPreferAdbChange: (Boolean) -> Unit,
     onClearFeedback: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -489,6 +492,30 @@ fun XgimiSettingsScreen(
                         else MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Ovládat přes ADB",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (uiState.preferAdb) "ADB (port 5555)"
+                                else "Google TV API (port 6466)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = uiState.preferAdb,
+                            onCheckedChange = onPreferAdbChange
+                        )
+                    }
+
                     when (uiState.gtvPairingState) {
                         GtvPairingState.AWAITING_CODE -> {
                             OutlinedTextField(
@@ -533,6 +560,38 @@ fun XgimiSettingsScreen(
                         }
 
                         else -> {
+                            OutlinedButton(
+                                onClick = onDiscoverGoogleTvs,
+                                enabled = !uiState.isScanning,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WifiFind,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(if (uiState.isScanning) "Hledám projektor…" else "Najít projektor")
+                            }
+
+                            if (uiState.isScanning) {
+                                LinearProgressIndicator(
+                                    progress = { uiState.scanProgress },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+
+                            uiState.discoveredDevices.forEach { device ->
+                                OutlinedButton(
+                                    onClick = { onStartGoogleTvPairingAt(device.ip) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text("${device.deviceName} – ${device.ip}")
+                                }
+                            }
+
                             Button(
                                 onClick = onStartGoogleTvPairing,
                                 enabled = uiState.gtvPairingState != GtvPairingState.STARTING,
@@ -645,9 +704,12 @@ private fun XgimiSettingsScreenPreview() {
             onSelectDevice = {},
             onSaveSettings = { _, _, _, _, _ -> },
             onStartGoogleTvPairing = {},
+            onStartGoogleTvPairingAt = {},
+            onDiscoverGoogleTvs = {},
             onSubmitGoogleTvPairingCode = {},
             onCancelGoogleTvPairing = {},
             onForgetGoogleTvPairing = {},
+            onPreferAdbChange = {},
             onClearFeedback = {}
         )
     }

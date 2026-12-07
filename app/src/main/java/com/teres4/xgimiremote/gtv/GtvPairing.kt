@@ -36,6 +36,7 @@ internal object GtvPairing {
     fun request(clientName: String, serviceName: String = SERVICE_NAME): ByteArray =
         PbWriter()
             .int32(FIELD_PROTOCOL_VERSION, PROTOCOL_VERSION)
+            .int32(FIELD_STATUS, STATUS_OK)
             .message(FIELD_PAIRING_REQUEST) {
                 string(1, serviceName)
                 string(2, clientName)
@@ -46,6 +47,7 @@ internal object GtvPairing {
     fun options(): ByteArray =
         PbWriter()
             .int32(FIELD_PROTOCOL_VERSION, PROTOCOL_VERSION)
+            .int32(FIELD_STATUS, STATUS_OK)
             .message(FIELD_OPTIONS) {
                 message(1) {
                     int32(1, ENCODING_TYPE_HEXADECIMAL)
@@ -59,6 +61,7 @@ internal object GtvPairing {
     fun configuration(): ByteArray =
         PbWriter()
             .int32(FIELD_PROTOCOL_VERSION, PROTOCOL_VERSION)
+            .int32(FIELD_STATUS, STATUS_OK)
             .message(FIELD_CONFIGURATION) {
                 message(1) {
                     int32(1, ENCODING_TYPE_HEXADECIMAL)
@@ -72,6 +75,7 @@ internal object GtvPairing {
     fun secret(secret: ByteArray): ByteArray =
         PbWriter()
             .int32(FIELD_PROTOCOL_VERSION, PROTOCOL_VERSION)
+            .int32(FIELD_STATUS, STATUS_OK)
             .message(FIELD_SECRET) { bytes(1, secret) }
             .toByteArray()
 
@@ -79,6 +83,7 @@ internal object GtvPairing {
         val status: Int,
         val protocolVersion: Int,
         val requestAckServerName: String?,
+        val hasRequestAck: Boolean,
         val hasOptions: Boolean,
         val hasConfigurationAck: Boolean,
         val hasSecretAck: Boolean,
@@ -91,6 +96,7 @@ internal object GtvPairing {
         var status = 0
         var protocolVersion = 0
         var serverName: String? = null
+        var requestAck = false
         var options = false
         var configurationAck = false
         var secretAck = false
@@ -101,6 +107,7 @@ internal object GtvPairing {
                 FIELD_PROTOCOL_VERSION -> protocolVersion = reader.readVarint().toInt()
                 FIELD_STATUS -> status = reader.readVarint().toInt()
                 FIELD_PAIRING_REQUEST_ACK -> {
+                    requestAck = true
                     val nested = PbReader(reader.readBytes())
                     while (!nested.atEnd) {
                         val inner = nested.readTag()
@@ -130,6 +137,7 @@ internal object GtvPairing {
             status = status,
             protocolVersion = protocolVersion,
             requestAckServerName = serverName,
+            hasRequestAck = requestAck,
             hasOptions = options,
             hasConfigurationAck = configurationAck,
             hasSecretAck = secretAck,
@@ -157,6 +165,8 @@ internal object GtvPairing {
         digest.update(minimalBigEndian(clientKey.publicExponent))
         digest.update(minimalBigEndian(serverKey.modulus))
         digest.update(minimalBigEndian(serverKey.publicExponent))
+        // Only the last two code bytes are hashed; the leading pair is the checksum the TV derives
+        // from this digest, so including it here would never match.
         digest.update(tail)
         val secret = digest.digest()
         return if (secret[0].toInt() and 0xFF == leading) secret else null

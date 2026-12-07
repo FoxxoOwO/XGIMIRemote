@@ -109,10 +109,35 @@ class GtvTlsCredentials(context: Context) {
         port: Int,
         connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
         readTimeoutMs: Int = 0,
-    ): SSLSocket {
+    ): SSLSocket = upgradeToTls(
+        openPlainSocket(host, port, connectTimeoutMs),
+        host,
+        port,
+        readTimeoutMs,
+    )
+
+    /**
+     * Plain TCP connection. The pairing port speaks unencrypted protobuf first and only
+     * switches to TLS for the secret exchange, so it cannot use [openSocket].
+     */
+    fun openPlainSocket(
+        host: String,
+        port: Int,
+        connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
+    ): PlainSocket {
         val plain = PlainSocket()
         plain.tcpNoDelay = true
         plain.connect(InetSocketAddress(host, port), connectTimeoutMs)
+        return plain
+    }
+
+    /** Upgrades an already connected plain socket to TLS in place (StartTLS style). */
+    fun upgradeToTls(
+        plain: PlainSocket,
+        host: String,
+        port: Int,
+        readTimeoutMs: Int = 0,
+    ): SSLSocket {
         plain.soTimeout = readTimeoutMs
         val factory = sslContext().socketFactory as SSLSocketFactory
         val socket = factory.createSocket(plain, host, port, true) as SSLSocket

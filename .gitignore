@@ -24,3 +24,6 @@ local.properties
 # Kotlin/Gradle build caches
 .kotlin/
 build/
+
+# local release signing config
+keystore.properties

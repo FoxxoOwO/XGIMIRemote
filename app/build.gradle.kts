@@ -5,6 +5,13 @@ plugins {
     alias(libs.plugins.jetbrains.kotlin.plugin.serialization)
 }
 
+import java.util.Properties
+
+// Release signing reads local keystore.properties (git-ignored); absent file = unsigned build.
+val keystoreProps = Properties().apply {
+    rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+
 android {
     namespace = "com.teres4.xgimiremote"
     compileSdk {
@@ -21,8 +28,20 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (keystoreProps.isNotEmpty()) {
+            create("release") {
+                storeFile = file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (keystoreProps.isNotEmpty()) signingConfig = signingConfigs.getByName("release")
             optimization {
                 enable = false
             }
@@ -34,6 +53,10 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    lint {
+        // App pulls no fragment library; the check misreads transitive Activity versions.
+        disable += "InvalidFragmentVersionForActivityResult"
     }
 }
 

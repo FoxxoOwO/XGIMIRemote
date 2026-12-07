@@ -17,6 +17,7 @@ import com.teres4.xgimiremote.model.GtvStatus
 import com.teres4.xgimiremote.model.PowerState
 import com.teres4.xgimiremote.model.XgimiCommand
 import com.teres4.xgimiremote.model.XgimiRemoteUiState
+import com.teres4.xgimiremote.network.GoogleTvNsdDiscovery
 import com.teres4.xgimiremote.network.GoogleTvPairingClient
 import com.teres4.xgimiremote.network.GoogleTvRemoteClient
 import com.teres4.xgimiremote.network.XgimiDiscoveryManager
@@ -38,6 +39,7 @@ class XgimiRemoteViewModel(
     private val gtvCredentials: GtvTlsCredentials = GtvTlsCredentials(application),
     private val gtvRemoteClient: GoogleTvRemoteClient = GoogleTvRemoteClient(gtvCredentials),
     private val gtvPairingClient: GoogleTvPairingClient = GoogleTvPairingClient(gtvCredentials),
+    private val gtvDiscovery: GoogleTvNsdDiscovery = GoogleTvNsdDiscovery(application),
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(XgimiRemoteUiState())
@@ -48,6 +50,7 @@ class XgimiRemoteViewModel(
     private var bleJob: Job? = null
     private var pairingJob: Job? = null
     private var pendingPairingCode: CompletableDeferred<String?>? = null
+    private var autoDiscoveryDone = false
 
     init {
         // Observe saved settings
@@ -62,11 +65,17 @@ class XgimiRemoteViewModel(
                         udpPort = settings.port,
                         gtvPaired = settings.gtvPaired,
                         gtvName = settings.gtvName,
+                        preferAdb = settings.preferAdb,
                     )
                 }
                 // Auto probe if autoConnect is enabled and IP is set
                 if (settings.autoConnect && settings.ip.isNotBlank()) {
                     probePowerState()
+                }
+                // No saved projector yet – find it instead of asking the user for an IP.
+                if (!autoDiscoveryDone && settings.ip.isBlank()) {
+                    autoDiscoveryDone = true
+                    discoverGoogleTvs()
                 }
             }
         }
@@ -166,7 +175,7 @@ class XgimiRemoteViewModel(
 
         viewModelScope.launch {
             val keyCode = command.keyCode
-            val gtvResult = if (uiState.value.gtvPaired && keyCode != null) {
+            val gtvResult = if (!uiState.value.preferAdb && uiState.value.gtvPaired && keyCode != null) {
                 gtvRemoteClient.sendKey(ip, keyCode)
             } else {
                 null
@@ -219,18 +228,8 @@ class XgimiRemoteViewModel(
      * The TV then shows a 6-symbol code which must be entered via
      * [submitGoogleTvPairingCode].
      */
-    fun startGoogleTvPairing() {
-        val ip = uiState.value.currentIp
-        if (ip.isBlank()) {
-            _uiState.update {
-                it.copy(
-                    feedbackMessage = "Nejprve nastavte IP adresu televize/projektoru.",
-                    gtvPairingError = "Chybí IP adresa",
-                )
-            }
-            return
-        }
-
+    fun startGoogleTvPairing(host: String? = null) {
+        val knownIp = host ?: uiState.value.currentIp
         pairingJob?.cancel()
         gtvPairingClient.cancel()
         val codeSlot = CompletableDeferred<String?>()
@@ -239,10 +238,26 @@ class XgimiRemoteViewModel(
             it.copy(
                 gtvPairingState = GtvPairingState.STARTING,
                 gtvPairingError = null,
+                feedbackMessage = if (host == null) "Hledám projektor v síti…" else null,
             )
         }
 
         pairingJob = viewModelScope.launch {
+            // Discovering first means a stale saved IP can never mask the projector.
+            val discovered = if (host == null) findProjectors() else emptyList()
+            val ip = host ?: discovered.firstOrNull()?.ip ?: knownIp
+            if (ip.isBlank()) {
+                pendingPairingCode = null
+                _uiState.update {
+                    it.copy(
+                        gtvPairingState = GtvPairingState.ERROR,
+                        gtvPairingError = "Projektor nenalezen",
+                        feedbackMessage = "Projektor nenalezen – zkontrolujte, že je zapnutý a ve stejné Wi-Fi.",
+                    )
+                }
+                return@launch
+            }
+            if (ip != knownIp) repository.updateIp(ip)
             val result = gtvPairingClient.pair(ip, clientName = "XGIMI Remote") {
                 _uiState.update { it.copy(gtvPairingState = GtvPairingState.AWAITING_CODE) }
                 codeSlot.await()
@@ -314,6 +329,61 @@ class XgimiRemoteViewModel(
         }
     }
 
+    fun setPreferAdb(preferAdb: Boolean) {
+        _uiState.update { it.copy(preferAdb = preferAdb) }
+        viewModelScope.launch { repository.updatePreferAdb(preferAdb) }
+    }
+
+    /**
+     * mDNS first (same way the Google TV app finds devices), then a subnet scan narrowed to hosts
+     * exposing the remote port – so discovery works even when the projector does not advertise mDNS.
+     */
+    private suspend fun findProjectors(): List<DiscoveredDevice> {
+        _uiState.update { it.copy(isScanning = true, scanProgress = 0f) }
+        val mdns = gtvDiscovery.discover()
+        val devices = if (mdns.isNotEmpty()) {
+            mdns
+        } else {
+            discoveryManager.scanSubnet(getApplication()) { scanned, total ->
+                _uiState.update { it.copy(scanProgress = scanned.toFloat() / total) }
+            }
+                .filter { GoogleTvNsdDiscovery.REMOTE_PORT in it.openPorts }
+                .map { it.copy(isLikelyXgimi = true, deviceName = "Google TV (${it.ip})") }
+        }
+        _uiState.update { it.copy(isScanning = false, scanProgress = 1f, discoveredDevices = devices) }
+        return devices
+    }
+
+    /**
+     * Finds Google TV devices so the user does not have to type an IP address.
+     */
+    fun discoverGoogleTvs() {
+        scanJob?.cancel()
+        _uiState.update {
+            it.copy(
+                isScanning = true,
+                scanProgress = 0f,
+                feedbackMessage = "Hledám projektor v síti…",
+            )
+        }
+
+        scanJob = viewModelScope.launch {
+            val devices = findProjectors()
+
+            _uiState.update { state ->
+                val only = devices.singleOrNull()
+                state.copy(
+                    currentIp = only?.ip ?: state.currentIp,
+                    feedbackMessage = when {
+                        only != null -> "Nalezeno: ${only.deviceName} (${only.ip})"
+                        devices.isNotEmpty() -> "Nalezeno ${devices.size} zařízení"
+                        else -> "Nic nenalezeno – zkontrolujte, že je projektor zapnutý a ve stejné síti"
+                    },
+                )
+            }
+        }
+    }
+
     /**
      * Scans local Wi-Fi subnet for active XGIMI projectors.
      */
@@ -378,7 +448,7 @@ class XgimiRemoteViewModel(
 
         probeJob = viewModelScope.launch {
             val probeResult = discoveryManager.probeDevice(ip)
-            if (probeResult.isOnline && uiState.value.gtvPaired) {
+            if (probeResult.isOnline && uiState.value.gtvPaired && !uiState.value.preferAdb) {
                 // The remote service handshake reports the real power state, which is
                 // more reliable than an open TCP port alone.
                 val gtvPower = gtvRemoteClient.probePower(ip).getOrNull()

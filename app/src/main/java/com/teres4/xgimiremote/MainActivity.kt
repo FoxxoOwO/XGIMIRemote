@@ -1,9 +1,12 @@
 package com.teres4.xgimiremote
 
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
@@ -19,8 +22,21 @@ class MainActivity : ComponentActivity() {
         XgimiRemoteViewModel.Factory(application)
     }
 
+    private val localNetworkPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    // Android 17 blocks all LAN traffic until this runtime permission is granted.
+    private fun ensureLocalNetworkPermission() {
+        if (Build.VERSION.SDK_INT < 37) return
+        val permission = "android.permission.ACCESS_LOCAL_NETWORK"
+        if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+            localNetworkPermission.launch(permission)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ensureLocalNetworkPermission()
         enableEdgeToEdge()
         setContent {
             XGIMIRemoteTheme {

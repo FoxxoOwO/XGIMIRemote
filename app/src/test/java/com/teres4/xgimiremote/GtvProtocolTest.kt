@@ -41,7 +41,7 @@ class GtvProtocolTest {
 
     @Test
     fun `remote configure advertises features and device info`() {
-        val payload = GtvRemote.configure(GtvRemote.DEFAULT_FEATURES, "XGIMI Remote")
+        val payload = GtvRemote.configure("XGIMI Remote")
         val parsed = GtvRemote.parse(payload) as GtvRemote.Incoming.Configure
         assertEquals(GtvRemote.DEFAULT_FEATURES, parsed.features)
         assertEquals("XGIMI Remote", parsed.packageName)
@@ -104,7 +104,7 @@ class GtvProtocolTest {
 
     @Test
     fun `remote set active carries full feature mask`() {
-        val parsed = GtvRemote.parse(GtvRemote.setActive(GtvRemote.DEFAULT_FEATURES))
+        val parsed = GtvRemote.parse(GtvRemote.setActive())
             as GtvRemote.Incoming.SetActive
         assertEquals(GtvRemote.DEFAULT_FEATURES, parsed.active)
         assertEquals(611, GtvRemote.DEFAULT_FEATURES)
@@ -152,24 +152,26 @@ class GtvProtocolTest {
         assertTrue(GtvPairing.parse(ack).hasSecretAck)
     }
 
+    @Test
+    fun `pairing accepts an empty request ack`() {
+        // Exact bytes an XGIMI ELFIN (Google TV) sends for pairing_request: no server name.
+        val reply = "08 02 10 c8 01 5a 00".split(" ").map { it.toInt(16).toByte() }.toByteArray()
+        val parsed = GtvPairing.parse(reply)
+        assertTrue(parsed.isOk)
+        assertTrue("empty ack must still count as an ack", parsed.hasRequestAck)
+        assertNull(parsed.requestAckServerName)
+    }
+
     // --- secret proof ----------------------------------------------------------------
 
     @Test
     fun `secret proof matches sha256 over both keys and code tail`() {
         val client = generateKeyPair()
         val server = generateKeyPair()
-        // A 6-symbol code is 1 checked byte + a 2-byte tail (see the reference client).
-        val tail = byteArrayOf(0x11, 0x22)
+        // A 6-symbol code is 4 significant hex digits plus a check byte derived from the digest.
         val clientKey = client.public as RSAPublicKey
         val serverKey = server.public as RSAPublicKey
-        val digest = sha256(
-            minimalBigEndian(clientKey.modulus),
-            minimalBigEndian(clientKey.publicExponent),
-            minimalBigEndian(serverKey.modulus),
-            minimalBigEndian(serverKey.publicExponent),
-            tail,
-        )
-        val code = "%02X".format(digest[0].toInt() and 0xFF) + "1122"
+        val (digest, code) = matchingCode(clientKey, serverKey)
 
         val secret = GtvPairing.computeSecret(
             clientKey,
@@ -192,16 +194,10 @@ class GtvProtocolTest {
         assertNull(GtvPairing.computeSecret(clientKey, serverKey, "A1B2C3D4"))
         assertNull(GtvPairing.computeSecret(clientKey, serverKey, "ZZZZZZ"))
 
-        // Code whose leading byte cannot match the digest prefix.
-        val digest = sha256(
-            minimalBigEndian(clientKey.modulus),
-            minimalBigEndian(clientKey.publicExponent),
-            minimalBigEndian(serverKey.modulus),
-            minimalBigEndian(serverKey.publicExponent),
-            byteArrayOf(0x11, 0x22),
-        )
-        val wrongLeading = ((digest[0].toInt() and 0xFF) + 1) % 256
-        val wrongCode = "%02X".format(wrongLeading) + "1122"
+        // Byte 0 of the digest is the code's check digit; any other value is a typo.
+        val tail = byteArrayOf(0x11, 0x22)
+        val expected = sha256(*keyChunks(clientKey, serverKey), tail)[0].toInt() and 0xFF
+        val wrongCode = "%02X1122".format((expected + 1) and 0xFF)
         assertNull(GtvPairing.computeSecret(clientKey, serverKey, wrongCode))
     }
 
@@ -211,15 +207,29 @@ class GtvProtocolTest {
         val server = generateKeyPair(1024)
         val clientKey = client.public as RSAPublicKey
         val serverKey = server.public as RSAPublicKey
-        val digest = sha256(
-            minimalBigEndian(clientKey.modulus),
-            minimalBigEndian(clientKey.publicExponent),
-            minimalBigEndian(serverKey.modulus),
-            minimalBigEndian(serverKey.publicExponent),
-            byteArrayOf(0xAB.toByte(), 0xCD.toByte()),
-        )
-        val code = "%02x".format(digest[0].toInt() and 0xFF) + "abcd"
-        assertNotNull(GtvPairing.computeSecret(clientKey, serverKey, code))
+        val (_, code) = matchingCode(clientKey, serverKey)
+        assertNotNull(GtvPairing.computeSecret(clientKey, serverKey, code.lowercase()))
+    }
+
+    private fun keyChunks(clientKey: RSAPublicKey, serverKey: RSAPublicKey): Array<ByteArray> = arrayOf(
+        minimalBigEndian(clientKey.modulus),
+        minimalBigEndian(clientKey.publicExponent),
+        minimalBigEndian(serverKey.modulus),
+        minimalBigEndian(serverKey.publicExponent),
+    )
+
+    /**
+     * Builds a code the TV would display: a random 2-byte tail plus the check byte the digest
+     * implies, mirroring the reference client's `digest[0] === code[0]` contract.
+     */
+    private fun matchingCode(
+        clientKey: RSAPublicKey,
+        serverKey: RSAPublicKey,
+    ): Pair<ByteArray, String> {
+        val tail = byteArrayOf(0x11, 0x22)
+        val digest = sha256(*keyChunks(clientKey, serverKey), tail)
+        val leading = digest[0].toInt() and 0xFF
+        return digest to "%02X".format(leading) + tail.joinToString("") { "%02X".format(it) }
     }
 
     private fun generateKeyPair(bits: Int = 2048): KeyPair =

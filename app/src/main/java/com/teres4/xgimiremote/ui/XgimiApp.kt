@@ -66,9 +66,12 @@ fun XgimiApp(
                         viewModel.saveSettings(ip, mac, bleTokenHex, autoConnect, port)
                     },
                     onStartGoogleTvPairing = { viewModel.startGoogleTvPairing() },
+                    onStartGoogleTvPairingAt = { ip -> viewModel.startGoogleTvPairing(ip) },
+                    onDiscoverGoogleTvs = { viewModel.discoverGoogleTvs() },
                     onSubmitGoogleTvPairingCode = { code -> viewModel.submitGoogleTvPairingCode(code) },
                     onCancelGoogleTvPairing = { viewModel.cancelGoogleTvPairing() },
                     onForgetGoogleTvPairing = { viewModel.forgetGoogleTvPairing() },
+                    onPreferAdbChange = { viewModel.setPreferAdb(it) },
                     onClearFeedback = { viewModel.clearFeedbackMessage() },
                     modifier = Modifier.fillMaxSize(),
                 )
